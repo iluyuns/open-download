@@ -1,0 +1,9 @@
+build/
+bin/
+.wails/
+frontend/node_modules/
+frontend/dist/
+*.exe
+*.db
+.DS_Store
+Taskfile.wails.yml
