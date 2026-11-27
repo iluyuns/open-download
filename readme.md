@@ -16,21 +16,28 @@ Cross-platform multi-threaded downloader built with [Wails v3](https://wails.io/
 
 ## Download
 
-Prebuilt binaries are available on [GitHub Releases](../../releases).
-
-Pick the asset for your OS and run it:
+Prebuilt binaries are published automatically on [GitHub Releases](../../releases).
 
 | Platform | Artifact |
 |----------|----------|
-| Windows | `OpenDownload.exe` |
-| macOS | `OpenDownload.app` |
-| Linux | `OpenDownload` |
+| Windows | `OpenDownload-windows-amd64.exe` |
+| macOS | `OpenDownload-macos-arm64.app.zip` |
+| Linux | `OpenDownload-linux-amd64.tar.gz` |
+
+To cut a release locally:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+GitHub Actions builds Windows / macOS / Linux and attaches the artifacts to that tag’s Release.
 
 ## Build from source
 
 **Requirements**
 
-- Go 1.22+
+- Go 1.26+
 - Node.js 18+
 - [Wails v3 CLI](https://v3.wails.io/)
 

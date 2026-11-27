@@ -16,21 +16,28 @@
 
 ## 下载
 
-预编译二进制见 [GitHub Releases](../../releases)。
-
-按系统选择对应资源，解压后直接运行：
+预编译二进制由 CI 自动发布到 [GitHub Releases](../../releases)。
 
 | 平台 | 产物 |
 |------|------|
-| Windows | `OpenDownload.exe` |
-| macOS | `OpenDownload.app` |
-| Linux | `OpenDownload` |
+| Windows | `OpenDownload-windows-amd64.exe` |
+| macOS | `OpenDownload-macos-arm64.app.zip` |
+| Linux | `OpenDownload-linux-amd64.tar.gz` |
+
+发版只需打 tag：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+GitHub Actions 会构建 Windows / macOS / Linux，并把产物挂到该 tag 的 Release。
 
 ## 从源码构建
 
 **依赖**
 
-- Go 1.22+
+- Go 1.26+
 - Node.js 18+
 - [Wails v3 CLI](https://v3.wails.io/)
 

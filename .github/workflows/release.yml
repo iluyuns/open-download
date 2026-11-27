@@ -1,0 +1,209 @@
+name: Release
+
+# Push a version tag to build and publish:
+#   git tag v0.1.0 && git push origin v0.1.0
+# workflow_dispatch builds artifacts only (no Release).
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: "1.26.3"
+  NODE_VERSION: "20"
+  WAILS3_VERSION: "v3.1.0"
+  WAILS_EXP_USE_WAKE: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install wails3
+        shell: bash
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS3_VERSION }}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Set version from tag
+        shell: bash
+        run: |
+          VERSION="0.0.0-dev"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${{ github.ref_name }}"
+            VERSION="${VERSION#v}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          sed -i "s/^  version: .*/  version: ${VERSION}/" wails.yaml
+
+      - name: Build
+        run: wails3 build
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          src="$(find bin -maxdepth 1 -type f \( -name 'OpenDownload.exe' -o -name 'OpenDownload' \) | head -1)"
+          test -n "$src"
+          cp "$src" "dist/OpenDownload-windows-amd64.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install wails3
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS3_VERSION }}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Set version from tag
+        run: |
+          VERSION="0.0.0-dev"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${{ github.ref_name }}"
+            VERSION="${VERSION#v}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          sed -i.bak "s/^  version: .*/  version: ${VERSION}/" wails.yaml
+
+      - name: Build
+        run: wails3 build
+
+      - name: Stage artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            arm64) ARCH=arm64 ;;
+            x86_64) ARCH=amd64 ;;
+          esac
+          if [ -d bin/OpenDownload.app ]; then
+            ditto -c -k --keepParent bin/OpenDownload.app "dist/OpenDownload-macos-${ARCH}.app.zip"
+          else
+            src="$(find bin -maxdepth 1 -type f -name 'OpenDownload' | head -1)"
+            test -n "$src"
+            zip -j "dist/OpenDownload-macos-${ARCH}.zip" "$src"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev \
+            build-essential pkg-config
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install wails3
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS3_VERSION }}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Set version from tag
+        run: |
+          VERSION="0.0.0-dev"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${{ github.ref_name }}"
+            VERSION="${VERSION#v}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          sed -i "s/^  version: .*/  version: ${VERSION}/" wails.yaml
+
+      - name: Build
+        run: wails3 build
+
+      - name: Stage artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          src="$(find bin -maxdepth 1 -type f -name 'OpenDownload' | head -1)"
+          test -n "$src"
+          cp "$src" dist/OpenDownload
+          tar -C dist -czf dist/OpenDownload-linux-amd64.tar.gz OpenDownload
+          rm dist/OpenDownload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * > checksums.txt
+          cat checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: OpenDownload ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: dist/*
